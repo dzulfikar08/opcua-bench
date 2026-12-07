@@ -326,6 +326,17 @@ def main():
         procs.append(sim)
         sim_follow = Log(sim_log)
         ns = sim_follow.wait_for(re.compile(r'has index (\d+)'), 120).group(1)
+        # The namespace is logged before the server listens; with tens of thousands of tags binding takes a moment
+        # longer, and a client that does not retry its first connect would fail.
+        deadline = time.time() + 120
+        while True:
+            try:
+                socket.create_connection(('127.0.0.1', sim_port), timeout=1).close()
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise SystemExit('the simulator did not listen within 120 s')
+                time.sleep(0.1)
 
         counter_out = os.path.join(work, 'perf.json')
         srv_log = os.path.join(work, 'client.log')

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="656" viewBox="0 0 880 656" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" role="img" aria-label="User-space instructions of the client per change made by the simulator (median; 1-core limit)">
+<rect width="100%" height="100%" fill="#fcfcfb"/>
+<text x="16" y="26" font-size="15" font-weight="600" fill="#0b0b0b">User-space instructions of the client per change made by the simulator (median; 1-core limit)</text>
+<text x="16" y="64" font-weight="600" fill="#52514e">10,000 tags, 1 s, 10 % change (1,000 changes/s)</text>
+<text x="290" y="105" text-anchor="end" fill="#0b0b0b">Voltrus ingest path (Rust, async-opcua)</text>
+<line x1="300" y1="90" x2="300" y2="112" stroke="#e4e3df"/>
+<rect x="300" y="93" width="6.7" height="16" rx="4" fill="#2a78d6"><title>Voltrus ingest path (Rust, async-opcua): 2,798.4 instr</title></rect>
+<text x="312.7" y="105" fill="#0b0b0b">2,798 instr</text>
+<text x="290" y="131" text-anchor="end" fill="#0b0b0b">async-opcua, plain callback (Rust)</text>
+<line x1="300" y1="116" x2="300" y2="138" stroke="#e4e3df"/>
+<rect x="300" y="119" width="5.5" height="16" rx="4" fill="#2a78d6"><title>async-opcua, plain callback (Rust): 2,299.5 instr</title></rect>
+<text x="311.5" y="131" fill="#0b0b0b">2,300 instr</text>
+<text x="290" y="157" text-anchor="end" fill="#0b0b0b">gopcua (Go)</text>
+<line x1="300" y1="142" x2="300" y2="164" stroke="#e4e3df"/>
+<rect x="300" y="145" width="25.6" height="16" rx="4" fill="#2a78d6"><title>gopcua (Go): 10,764.5 instr</title></rect>
+<text x="331.6" y="157" fill="#0b0b0b">10,765 instr</text>
+<text x="290" y="183" text-anchor="end" fill="#0b0b0b">Telegraf opcua_listener, file output</text>
+<line x1="300" y1="168" x2="300" y2="190" stroke="#e4e3df"/>
+<rect x="300" y="171" width="89.0" height="16" rx="4" fill="#2a78d6"><title>Telegraf opcua_listener, file output: 37,382.0 instr</title></rect>
+<text x="395.0" y="183" fill="#0b0b0b">37,382 instr</text>
+<text x="290" y="209" text-anchor="end" fill="#0b0b0b">Telegraf opcua_listener, discard output</text>
+<line x1="300" y1="194" x2="300" y2="216" stroke="#e4e3df"/>
+<rect x="300" y="197" width="86.4" height="16" rx="4" fill="#2a78d6"><title>Telegraf opcua_listener, discard output: 36,288.7 instr</title></rect>
+<text x="392.4" y="209" fill="#0b0b0b">36,289 instr</text>
+<text x="290" y="235" text-anchor="end" fill="#0b0b0b">open62541 (C)</text>
+<line x1="300" y1="220" x2="300" y2="242" stroke="#e4e3df"/>
+<rect x="300" y="223" width="2.1" height="16" rx="4" fill="#2a78d6"><title>open62541 (C): 889.0 instr</title></rect>
+<text x="308.1" y="235" fill="#0b0b0b">889 instr</text>
+<text x="290" y="261" text-anchor="end" fill="#0b0b0b">Eclipse Milo (Java)</text>
+<line x1="300" y1="246" x2="300" y2="268" stroke="#e4e3df"/>
+<rect x="300" y="249" width="36.8" height="16" rx="4" fill="#2a78d6"><title>Eclipse Milo (Java): 15,463.7 instr</title></rect>
+<text x="342.8" y="261" fill="#0b0b0b">15,464 instr</text>
+<text x="290" y="287" text-anchor="end" fill="#0b0b0b">asyncua (Python)</text>
+<line x1="300" y1="272" x2="300" y2="294" stroke="#e4e3df"/>
+<rect x="300" y="275" width="339.3" height="16" rx="4" fill="#2a78d6"><title>asyncua (Python): 142,515.3 instr</title></rect>
+<text x="645.3" y="287" fill="#0b0b0b">142,515 instr</text>
+<text x="290" y="313" text-anchor="end" fill="#0b0b0b">node-opcua (Node.js)</text>
+<line x1="300" y1="298" x2="300" y2="320" stroke="#e4e3df"/>
+<rect x="300" y="301" width="45.5" height="16" rx="4" fill="#2a78d6"><title>node-opcua (Node.js): 19,119.0 instr</title></rect>
+<text x="351.5" y="313" fill="#0b0b0b">19,119 instr</text>
+<text x="16" y="368" font-weight="600" fill="#52514e">10,000 tags, 100 ms, 100 % change (100,000 changes/s)</text>
+<text x="290" y="409" text-anchor="end" fill="#0b0b0b">Voltrus ingest path (Rust, async-opcua)</text>
+<line x1="300" y1="394" x2="300" y2="416" stroke="#e4e3df"/>
+<rect x="300" y="397" width="5.6" height="16" rx="4" fill="#2a78d6"><title>Voltrus ingest path (Rust, async-opcua): 2,363.3 instr</title></rect>
+<text x="311.6" y="409" fill="#0b0b0b">2,363 instr</text>
+<text x="290" y="435" text-anchor="end" fill="#0b0b0b">async-opcua, plain callback (Rust)</text>
+<line x1="300" y1="420" x2="300" y2="442" stroke="#e4e3df"/>
+<rect x="300" y="423" width="5.3" height="16" rx="4" fill="#2a78d6"><title>async-opcua, plain callback (Rust): 2,228.2 instr</title></rect>
+<text x="311.3" y="435" fill="#0b0b0b">2,228 instr</text>
+<text x="290" y="461" text-anchor="end" fill="#0b0b0b">gopcua (Go)</text>
+<line x1="300" y1="446" x2="300" y2="468" stroke="#e4e3df"/>
+<rect x="300" y="449" width="25.0" height="16" rx="4" fill="#2a78d6"><title>gopcua (Go): 10,504.1 instr</title></rect>
+<text x="331.0" y="461" fill="#0b0b0b">10,504 instr</text>
+<text x="290" y="487" text-anchor="end" fill="#0b0b0b">Telegraf opcua_listener, file output</text>
+<line x1="300" y1="472" x2="300" y2="494" stroke="#e4e3df"/>
+<text x="306" y="487" fill="#52514e">killed at the memory limit</text>
+<text x="290" y="513" text-anchor="end" fill="#0b0b0b">Telegraf opcua_listener, discard output</text>
+<line x1="300" y1="498" x2="300" y2="520" stroke="#e4e3df"/>
+<text x="306" y="513" fill="#52514e">killed at the memory limit</text>
+<text x="290" y="539" text-anchor="end" fill="#0b0b0b">open62541 (C)</text>
+<line x1="300" y1="524" x2="300" y2="546" stroke="#e4e3df"/>
+<rect x="300" y="527" width="2.1" height="16" rx="4" fill="#2a78d6"><title>open62541 (C): 891.5 instr</title></rect>
+<text x="308.1" y="539" fill="#0b0b0b">892 instr</text>
+<text x="290" y="565" text-anchor="end" fill="#0b0b0b">Eclipse Milo (Java)</text>
+<line x1="300" y1="550" x2="300" y2="572" stroke="#e4e3df"/>
+<rect x="300" y="553" width="3.7" height="16" rx="4" fill="#2a78d6"><title>Eclipse Milo (Java): 1,567.7 instr</title></rect>
+<text x="309.7" y="565" fill="#0b0b0b">1,568 instr</text>
+<text x="290" y="591" text-anchor="end" fill="#0b0b0b">asyncua (Python)</text>
+<line x1="300" y1="576" x2="300" y2="598" stroke="#e4e3df"/>
+<rect x="300" y="579" width="184.0" height="16" rx="4" fill="#2a78d6"><title>asyncua (Python): 77,308.6 instr</title></rect>
+<text x="490.0" y="591" fill="#0b0b0b">77,309 instr (54 % delivered)</text>
+<text x="290" y="617" text-anchor="end" fill="#0b0b0b">node-opcua (Node.js)</text>
+<line x1="300" y1="602" x2="300" y2="624" stroke="#e4e3df"/>
+<rect x="300" y="605" width="48.0" height="16" rx="4" fill="#2a78d6"><title>node-opcua (Node.js): 20,145.6 instr</title></rect>
+<text x="354.0" y="617" fill="#0b0b0b">20,146 instr</text>
+</svg>

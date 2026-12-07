@@ -129,7 +129,7 @@ def tables(groups):
         out.append('\n### Heap allocations per value delivered (median)\n')
         out.append('Rust clients: calls to the global allocator (counting allocator). gopcua: heap objects allocated '
                    '(Go runtime metric `/gc/heap/allocs:objects`), not the same unit. Other clients: not measured.\n')
-        out.append('| Cell | ' + ' | '.join(NAMES[c] for c in counted) + ' |\n|---' * (len(counted) + 1) + '|')
+        out.append('| Cell | ' + ' | '.join(NAMES[c] for c in counted) + ' |\n' + '|---' * (len(counted) + 1) + '|')
         for tags, rate, pct in CELLS:
             vals = [summary(groups[(c, tags, rate, pct)])['allocs_per_value'] if (c, tags, rate, pct) in groups
                     else None for c in counted]
@@ -197,7 +197,7 @@ def hbar_panels(title, panels, unit, path, cap=None, legend=None):
                 fill = '#7d7c78' if legend else BAR
                 svg.append(f'<rect x="{label_w}" y="{y + 5}" width="{w:.1f}" height="{row_h - 10}" rx="4" '
                            f'fill="{fill}"><title>{esc(tip)}</title></rect>')
-                text = f'{whole:,.0f} {unit}' if whole >= 1000 else f'{whole:,.1f} {unit}'
+                text = f'{whole:,.0f} {unit}' if whole >= 100 else f'{whole:,.1f} {unit}'
             svg.append(f'<text x="{label_w + w + 6:.1f}" y="{y + 17}" fill="{INK}">'
                        f'{esc(text)}{esc(" " + note if note else "")}</text>')
             y += row_h

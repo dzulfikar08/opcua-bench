@@ -1,0 +1,4 @@
+{"label": "gopcua", "client": "gopcua", "tags": 50000, "rate_ms": 1000, "change_pct": 10.0, "window_s": 60, "cpu_quota": 100, "memory_max": "512M", "error": "get endpoints: dial tcp 127.0.0.1:35437: connect: connection refused"}
+{"label": "open62541", "client": "open62541", "tags": 50000, "rate_ms": 1000, "change_pct": 10.0, "window_s": 60, "cpu_quota": 100, "memory_max": "512M", "error": "connect: BadConnectionRejected"}
+{"label": "gopcua", "client": "gopcua", "tags": 50000, "rate_ms": 1000, "change_pct": 10.0, "window_s": 60, "cpu_quota": 100, "memory_max": "512M", "error": "get endpoints: dial tcp 127.0.0.1:42641: connect: connection refused"}
+{"label": "open62541", "client": "open62541", "tags": 50000, "rate_ms": 1000, "change_pct": 10.0, "window_s": 60, "cpu_quota": 100, "memory_max": "512M", "error": "connect: BadConnectionRejected"}
