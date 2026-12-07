@@ -1,0 +1,28 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: machine
+        run: |
+          lscpu; nproc; uname -a; free -m; cat /proc/loadavg
+          cat /proc/sys/kernel/perf_event_paranoid
+          cat /sys/fs/cgroup/cgroup.controllers || true
+          systemctl --version | head -1
+          loginctl list-sessions || true; echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; id
+          systemctl status user@$(id -u).service --no-pager || true
+      - name: perf counter
+        run: |
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          python3 bench/perfcount.py /tmp/p.json -- python3 -c 'import os,signal,time; os.kill(os.getppid(), signal.SIGUSR1); sum(range(10**7)); os.kill(os.getppid(), signal.SIGUSR2)' && cat /tmp/p.json || true
+      - name: user scope
+        run: |
+          sudo loginctl enable-linger $(id -u) || true
+          sleep 2
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          systemctl --user status --no-pager | head -5 || true
+          cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers || true
+          systemd-run --user --scope --quiet --collect -p CPUQuota=100% -p MemoryMax=64M -p MemorySwapMax=0 -- sh -c 'cat /proc/self/cgroup; cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/cpu.max /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max' || echo "user scope failed"
+          sudo systemd-run --scope --quiet --collect -p CPUQuota=100% -p MemoryMax=64M -- sh -c 'cat /proc/self/cgroup' || echo "system scope failed"
