@@ -1,11 +1,11 @@
-"""Baseline: Python asyncua (FreeOpcUa) subscription client for opcua-sim, in the documented callback style.
+"""Client under test: Python asyncua (FreeOpcUa) subscription client for opcua-sim, in the documented callback style.
 
     python asyncua_client.py --url opc.tcp://127.0.0.1:4840 --ns 2 --tags 10000 --interval-ms 1000
 
-Subscribes to Bench.SendTime and Bench.T000000.. (tags - 1 data tags, as bench.py gives Voltrus) with the
-subscription settings Voltrus uses: publishing and sampling interval = --interval-ms, queue size 10, discard
+Subscribes to Bench.SendTime and Bench.T000000.. (tags - 1 data tags) with the
+settings every client in this benchmark uses: publishing and sampling interval = --interval-ms, queue size 10, discard
 oldest, lifetime count 90, keep-alive count 30, at most 5000 notifications per publish. Items are created in
-calls of at most the server's MaxMonitoredItemsPerCall (capped at 1000, like Voltrus).
+calls of at most the server's MaxMonitoredItemsPerCall (capped at 1000).
 
 The handler only counts values and, for SendTime, logs the latency; it stores nothing. Prints the lines
 bench.py reads: "OPC-UA device bench0 created x/y monitored items", "opcua_bench delivered=..." once a second

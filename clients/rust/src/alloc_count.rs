@@ -3,7 +3,7 @@
 //! The binary installs [`Counting`] as its global allocator when the feature
 //! is on; [`allocations`] then reports how many allocations (and reallocations)
 //! the process has made. Without the feature it reports nothing and costs
-//! nothing. Used by `scenarios/opcua-bench` to put a number on allocations per
+//! nothing. Used by `bench/bench.py` to put a number on allocations per
 //! delivered value.
 
 #[cfg(feature = "alloc-count")]

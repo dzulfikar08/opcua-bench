@@ -1,34 +1,29 @@
 #!/usr/bin/env python3
-"""OPC UA client benchmark: one simulator, one Voltrus server, N tags over D devices.
+"""OPC UA client benchmark: one simulator, one client under test, N tags on one subscription.
 
-    bench.py --bin <dir with voltrus and opcua-sim> --tags 1000 --rate-ms 1000 --change-pct 10 [--devices 1]
-             [--warmup 20] [--window 60] [--label before] [--out results.jsonl] [--max-items-per-call N]
-             [--client voltrus|asyncua|node-opcua|telegraf] [--tools DIR] [--cpu-quota 100] [--memory-max 512M]
-             [--persist-secs N] [--sim-bin DIR]
+    bench.py --client gopcua --tags 10000 [--rate-ms 1000] [--change-pct 10] [--warmup 20] [--window 60]
+             [--cpu-quota 100] [--memory-max 512M] [--max-items-per-call N] [--label NAME] [--out results.jsonl]
+             [--bin target/release] [--tools tools] [--keep]
 
 One run:
-  1. starts `opcua-sim --tags N --rate-ms M --change-pct P` (Double tags `Bench.T000000`... and `Bench.SendTime`);
-  2. starts `voltrus` under perfcount.py (user-space instructions and CPU time over the window only), with
-     VOLTRUS_BENCH_STATS=1 (counters logged once a second) and VOLTRUS_BENCH_LATENCY_TAG=send_time;
-  3. signs in, imports the devices through POST /api/v1/project/import (N tags split over D devices, send_time on
-     the first), and starts them with POST /api/v1/opcua/devices/{id}/start: the time until every device logs
-     "created x/y monitored items" is the connect + create-items time;
-  4. waits --warmup seconds, then measures --window seconds between two counter lines of the log: values delivered
-     to the cache and dropped, allocations (with --features alloc-count), instructions, CPU, RSS/PSS at the end,
-     and the latency of send_time (simulator send time to cache merge) for p50/p99;
-  5. with a build that has VOLTRUS_BENCH_SEQ (set here), counts every change of the ticks the simulator made in
-     the window by the tick it was made in, and compares each tick with what the simulator changed in it:
+  1. starts `opcua-sim --tags N --rate-ms M --change-pct P` (Double tags `Bench.T000000`... and `Bench.SendTime`),
+     in a systemd user scope of its own, never limited;
+  2. starts the client (CLIENTS below) under perfcount.py (user-space instructions and CPU time over the window
+     only), in a systemd user scope with --cpu-quota / --memory-max (MemorySwapMax=0). Every client subscribes to
+     SendTime + N - 1 data tags with the same settings and logs "OPC-UA device bench0 created x/y monitored items",
+     once a second "opcua_bench delivered=... superseded=... allocs=...", and "opcua_bench latency_ms=..." for
+     every SendTime value; connect_create_s is the time from start to the "created" line;
+  3. waits --warmup seconds, then measures --window seconds between two counter lines of the log: values
+     delivered, allocations (clients that count them), instructions, CPU, RSS/PSS at the end, and the latency of
+     SendTime (simulator send time to the client's handler) for p50/p99;
+  4. for the `voltrus` client (BENCH_SEQ=1, set here), counts every change of the ticks the simulator made in the
+     window by the tick it was made in, and compares each tick with what the simulator changed in it:
      delivered_exact_pct, seq_missing, seq_repeated, seq_reordered, cached_pct. delivered_pct divides two counters
      read about a second apart at each window edge and is good to about +-2 %; the per-tick count is exact.
-With --client other than voltrus, step 2-3 start that baseline client (clients/, installed by clients/setup.sh)
-instead, subscribed with the same settings to the same tags; the measured process is the client.
---cpu-quota / --memory-max run the measured process in a systemd user scope (CPUQuota=, MemoryMax=,
-MemorySwapMax=0); the simulator is never limited.
-Prints one JSON line and appends it to --out. Needs Linux, kernel.perf_event_paranoid <= 2, python3.
+Prints one JSON line and appends it to --out. Needs Linux, systemd (user session), kernel.perf_event_paranoid
+<= 2, python3, and the clients installed by clients/setup.sh and built by cargo.
 """
 import argparse
-import http.client
-import http.cookiejar
 import json
 import os
 import re
@@ -39,15 +34,19 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+CLIENTS = os.path.join(ROOT, 'clients')
+# Client names: the measured process and the row it gets in the report.
+CLIENT_NAMES = ['voltrus', 'async-opcua', 'gopcua', 'telegraf', 'telegraf-discard', 'open62541', 'milo', 'asyncua',
+                'node-opcua']
 # Before the coalescing feed the client dropped values on a full queue; after it, it counts superseded ones.
 STATS = re.compile(r'opcua_bench delivered=(\d+) (?:dropped|superseded)=(\d+) allocs=(\d+)')
 LATENCY = re.compile(r'opcua_bench latency_ms=(-?[\d.]+)')
 SIM_TICKS = re.compile(r'bench ticks=(\d+) produced=(\d+)')
-# VOLTRUS_BENCH_SEQ: per simulator tick, distinct changes received, those that reached the cache, repeats, reordered.
+# BENCH_SEQ (voltrus client): per simulator tick, distinct changes received, those that reached the table, repeats,
+# reordered.
 SEQ = re.compile(r'opcua_bench seq tick=(\d+) received=(\d+) cached=(\d+) repeated=(\d+) reordered=(\d+)')
 CREATED = re.compile(r'OPC-UA device (\S+) created (\d+)/(\d+) monitored items|OPC-UA device (\S+) error: (.*)')
 
@@ -60,19 +59,6 @@ def free_port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
         return s.getsockname()[1]
-
-
-class Api:
-    def __init__(self, base):
-        self.base = base
-        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-
-    def call(self, method, path, body=None, raw=None, ctype='application/json'):
-        data = raw.encode() if raw is not None else (None if body is None else json.dumps(body).encode())
-        req = urllib.request.Request(self.base + path, method=method, data=data, headers={'Content-Type': ctype})
-        with self.op.open(req, timeout=600) as r:
-            out = r.read()
-        return json.loads(out) if out else None
 
 
 def proc_sample(pid):
@@ -144,15 +130,27 @@ def limited(cmd, a):
 
 
 def client_cmd(a, url, ns):
-    """Command (and environment additions) of a baseline client, all subscribing to send_time + tags - 1 data
-    tags with the same settings."""
+    """Command (and environment additions) of a client, all subscribing to send_time + tags - 1 data tags with the
+    same settings."""
     common = ['--url', url, '--ns', ns, '--tags', str(a.tags), '--interval-ms', str(a.rate_ms)]
+    tools = a.tools
+    if a.client == 'voltrus':
+        return [os.path.join(a.bin, 'opcua-bench-client'), '--mode', 'ingest'] + common, {'BENCH_SEQ': '1'}
+    if a.client == 'async-opcua':
+        return [os.path.join(a.bin, 'opcua-bench-client'), '--mode', 'plain'] + common, {}
+    if a.client == 'gopcua':
+        return [os.path.join(tools, 'bin', 'gopcua-client')] + common, {}
+    if a.client == 'open62541':
+        return [os.path.join(tools, 'bin', 'open62541-client')] + common, {}
+    if a.client == 'milo':
+        cp = os.path.join(tools, 'milo', 'classes') + ':' + os.path.join(tools, 'milo', 'lib', '*')
+        return [os.path.join(tools, 'jdk', 'bin', 'java'), '-cp', cp, 'MiloClient'] + common, {}
     if a.client == 'asyncua':
-        return [os.path.join(a.tools, 'venv', 'bin', 'python'), '-I', os.path.join(HERE, 'clients',
-                                                                                 'asyncua_client.py')] + common, {}
+        return [os.path.join(tools, 'venv', 'bin', 'python'), '-I',
+                os.path.join(CLIENTS, 'python', 'asyncua_client.py')] + common, {}
     if a.client == 'node-opcua':
-        return ['node', os.path.join(HERE, 'clients', 'nodeopcua_client.cjs')] + common, \
-            {'NODE_OPCUA_DIR': os.path.join(a.tools, 'node')}
+        return ['node', os.path.join(CLIENTS, 'node', 'nodeopcua_client.cjs')] + common, \
+            {'NODE_OPCUA_DIR': os.path.join(tools, 'node')}
     raise ValueError(a.client)
 
 
@@ -214,7 +212,7 @@ def child_pid(ppid):
         except FileNotFoundError:
             pass
         time.sleep(0.05)
-    raise SystemExit('voltrus did not start')
+    raise SystemExit('the client did not start')
 
 
 class Log:
@@ -250,22 +248,6 @@ class Log:
         raise SystemExit(f'timed out waiting for {regex.pattern!r} in {self.path}')
 
 
-def project_yaml(url, tags, devices, rate_ms):
-    """N monitored items in all, split over the devices; send_time takes the place of the last data tag on the
-    first device, so a device of 1,000 tags is 1,000 monitored items."""
-    per = [tags // devices + (1 if d < tags % devices else 0) for d in range(devices)]
-    out, k = ['format: voltrus-project/1', 'opcua_devices:'], 0
-    for d, n in enumerate(per):
-        out += [f'- name: bench{d}', f'  url: {url}', f'  interval_ms: {rate_ms}', '  enabled: true', '  nodes:']
-        if d == 0:
-            out.append("  - {node_id: 'ns=NS;s=Bench.SendTime', name: send_time}")
-            n -= 1
-        for _ in range(n):
-            out.append(f"  - {{node_id: 'ns=NS;s=Bench.T{k:06d}', name: t{k:06d}}}")
-            k += 1
-    return '\n'.join(out) + '\n'
-
-
 def changes_in_tick(t, tags, change_pct):
     """Monitored data tags the simulator changed in tick t (ticks count from 1): opcua-sim changes a window of
     ceil(tags * pct / 100) tags that moves on by its length each tick; the last tag is not monitored (send_time
@@ -277,7 +259,7 @@ def changes_in_tick(t, tags, change_pct):
 
 
 def seq_delivery(seq, first, last, tags, change_pct):
-    """Every change of ticks first..last against what Voltrus received (VOLTRUS_BENCH_SEQ): exact, whatever the
+    """Every change of ticks first..last against what the client received (BENCH_SEQ): exact, whatever the
     window edges. None when a tick's line is missing."""
     ticks = range(first, last + 1)
     if not ticks or any(t not in seq for t in ticks):
@@ -307,37 +289,34 @@ def pct(xs, p):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--bin', required=True)
+    ap.add_argument('--client', required=True, choices=CLIENT_NAMES)
     ap.add_argument('--tags', type=int, required=True)
     ap.add_argument('--rate-ms', type=int, default=1000)
     ap.add_argument('--change-pct', type=float, default=10)
-    ap.add_argument('--devices', type=int, default=1)
     ap.add_argument('--warmup', type=int, default=20)
     ap.add_argument('--window', type=int, default=60)
     ap.add_argument('--max-items-per-call', type=int)
     ap.add_argument('--label', default='')
     ap.add_argument('--out')
     ap.add_argument('--keep', action='store_true', help='keep the work directory')
-    ap.add_argument('--client', default='voltrus', choices=['voltrus', 'asyncua', 'node-opcua', 'telegraf', 'telegraf-discard'])
-    ap.add_argument('--tools', default=os.path.join(HERE, '..', '..', 'target', 'opcua-bench-tools'),
-                    help='where clients/setup.sh installed the baseline clients')
-    ap.add_argument('--sim-bin', help='directory with opcua-sim, if not --bin')
+    ap.add_argument('--bin', help='directory with opcua-sim and opcua-bench-client (default: <tools>/bin, where '
+                    'study.sh copies them after cargo build --release)')
+    ap.add_argument('--tools', default=os.path.join(ROOT, 'tools'),
+                    help='where clients/setup.sh installed the other clients')
     ap.add_argument('--cpu-quota', type=int, help='CPUQuota of the measured process in %% of one core')
     ap.add_argument('--memory-max', help='MemoryMax of the measured process, e.g. 512M (swap off)')
-    ap.add_argument('--persist-secs', type=int,
-                    help='Voltrus persist_interval_secs (historian writes + alarm/OEE evaluation cycle)')
     a = ap.parse_args()
-    a.tools, a.bin = os.path.abspath(a.tools), os.path.abspath(a.bin)
-    a.sim_bin = os.path.abspath(a.sim_bin or a.bin)
+    a.tools = os.path.abspath(a.tools)
+    a.bin = os.path.abspath(a.bin or os.path.join(a.tools, 'bin'))
 
     work = tempfile.mkdtemp(prefix='opcua-bench-')
-    sim_port, http_port = free_port(), free_port()
+    sim_port = free_port()
     procs = []
-    result = {'label': a.label, 'client': a.client, 'tags': a.tags, 'rate_ms': a.rate_ms,
-              'change_pct': a.change_pct, 'devices': a.devices, 'window_s': a.window,
-              'cpu_quota': a.cpu_quota, 'memory_max': a.memory_max, 'persist_secs': a.persist_secs}
+    result = {'label': a.label or a.client, 'client': a.client, 'tags': a.tags, 'rate_ms': a.rate_ms,
+              'change_pct': a.change_pct, 'window_s': a.window, 'cpu_quota': a.cpu_quota,
+              'memory_max': a.memory_max}
     try:
-        sim_cmd = [os.path.join(a.sim_bin, 'opcua-sim'), '--port', str(sim_port), '--tags', str(a.tags),
+        sim_cmd = [os.path.join(a.bin, 'opcua-sim'), '--port', str(sim_port), '--tags', str(a.tags),
                    '--rate-ms', str(a.rate_ms), '--change-pct', str(a.change_pct)]
         if a.max_items_per_call:
             sim_cmd += ['--max-items-per-call', str(a.max_items_per_call)]
@@ -349,89 +328,42 @@ def main():
         ns = sim_follow.wait_for(re.compile(r'has index (\d+)'), 120).group(1)
 
         counter_out = os.path.join(work, 'perf.json')
-        srv_log = os.path.join(work, 'server.log')
+        srv_log = os.path.join(work, 'client.log')
         url = f'opc.tcp://127.0.0.1:{sim_port}'
-        if a.client == 'voltrus':
-            with open(os.path.join(work, 'voltrus.yaml'), 'w') as f:
-                f.write(f'server_port: {http_port}\nserver_host: "127.0.0.1"\ndb_path: "bench.db"\n'
-                        'cookie_secure: false\ndevices: []\n')
-                if a.persist_secs:
-                    f.write(f'persist_interval_secs: {a.persist_secs}\n')
-            env = {**os.environ, 'NO_COLOR': '1', 'VOLTRUS_BENCH_STATS': '1',
-                   'VOLTRUS_BENCH_LATENCY_TAG': 'send_time', 'VOLTRUS_BENCH_SEQ': '1'}
-            pc = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'perfcount.py'), counter_out, '--'] +
-                                  limited([os.path.join(a.bin, 'voltrus'), 'voltrus.yaml'], a),
-                                  cwd=work, stdout=open(srv_log, 'w'), stderr=subprocess.STDOUT, env=env,
-                                  start_new_session=True)
-            procs.append(pc)
-            vpid = child_pid(pc.pid)
-            api = Api(f'http://127.0.0.1:{http_port}')
-            for _ in range(600):
-                try:
-                    urllib.request.urlopen(api.base + '/', timeout=1)
-                    break
-                except (urllib.error.URLError, ConnectionError):
-                    time.sleep(0.05)
-            pw = open(os.path.join(work, 'initial-admin-password')).read().strip()
-            r = api.call('POST', '/api/v1/auth/login', {'username': 'admin', 'password': pw})
-            if r.get('must_change_password'):
-                api.call('POST', '/api/v1/auth/change-password',
-                         {'old_password': pw, 'new_password': 'bench-Pa55word!'})
-                api.call('POST', '/api/v1/auth/login', {'username': 'admin', 'password': 'bench-Pa55word!'})
-
-            yaml = project_yaml(url, a.tags, a.devices, a.rate_ms).replace('NS', ns)
-            t = time.time()
-            api.call('POST', '/api/v1/project/import', raw=yaml, ctype='application/yaml')
-            result['import_s'] = round(time.time() - t, 2)
-            devices = [d for d in api.call('GET', '/api/v1/opcua/devices') if d['name'].startswith('bench')]
-
-            log = Log(srv_log)
-            log.lines()
-            t0 = time.time()
-            for d in devices:
-                api.call('POST', f"/api/v1/opcua/devices/{d['id']}/start")
-            created, failed = {}, 0
-            while len(created) < len(devices):
-                m = log.wait_for(CREATED, 300)
-                if m.group(4):
-                    result['error'] = m.group(5).strip()[:300]
-                    raise StopRun
-                created[m.group(1)] = (int(m.group(2)), int(m.group(3)))
-            result['connect_create_s'] = round(time.time() - t0, 2)
-            result['items_created'] = sum(c for c, _ in created.values())
-            result['items_requested'] = sum(n for _, n in created.values())
+        perf = [sys.executable, '-I', os.path.join(HERE, 'perfcount.py'), counter_out, '--']
+        log = Log(srv_log)
+        t0 = time.time()
+        if a.client.startswith('telegraf'):
+            discard = a.client == 'telegraf-discard'
+            conf = os.path.join(work, 'telegraf.conf')
+            telegraf_conf(conf, url, ns, a.tags, a.rate_ms, discard)
+            cmd = [os.path.join(a.tools, 'telegraf', 'telegraf'), '--config', conf] + (['--debug'] if discard else [])
+            pc = subprocess.Popen(perf + limited(cmd, a), cwd=work, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT if discard else open(os.path.join(work, 'telegraf.log'),
+                                                                                'w'),
+                                  env={**os.environ, 'NO_COLOR': '1'}, start_new_session=True)
+            sink = subprocess.Popen(scoped([sys.executable, '-I', os.path.join(CLIENTS, 'telegraf_sink.py'),
+                                            '--tags', str(a.tags)] + (['--discard'] if discard else [])),
+                                    cwd=work, stdin=pc.stdout,
+                                    stdout=open(srv_log, 'w'), stderr=subprocess.STDOUT, start_new_session=True)
+            pc.stdout.close()
+            procs.append(sink)
         else:
-            perf = [sys.executable, '-I', os.path.join(HERE, 'perfcount.py'), counter_out, '--']
-            log = Log(srv_log)
-            t0 = time.time()
-            if a.client.startswith('telegraf'):
-                discard = a.client == 'telegraf-discard'
-                conf = os.path.join(work, 'telegraf.conf')
-                telegraf_conf(conf, url, ns, a.tags, a.rate_ms, discard)
-                cmd = [os.path.join(a.tools, 'telegraf', 'telegraf'), '--config', conf] + (['--debug'] if discard else [])
-                pc = subprocess.Popen(perf + limited(cmd, a), cwd=work, stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT if discard else open(os.path.join(work, 'telegraf.log'),
-                                                                                    'w'),
-                                      env={**os.environ, 'NO_COLOR': '1'}, start_new_session=True)
-                sink = subprocess.Popen(scoped([sys.executable, '-I', os.path.join(HERE, 'clients', 'telegraf_sink.py'),
-                                                '--tags', str(a.tags)] + (['--discard'] if discard else [])),
-                                        cwd=work, stdin=pc.stdout,
-                                        stdout=open(srv_log, 'w'), stderr=subprocess.STDOUT, start_new_session=True)
-                pc.stdout.close()
-                procs.append(sink)
-            else:
-                cmd, extra_env = client_cmd(a, url, ns)
-                pc = subprocess.Popen(perf + limited(cmd, a), cwd=work, stdout=open(srv_log, 'w'),
-                                      stderr=subprocess.STDOUT, env={**os.environ, 'NO_COLOR': '1', **extra_env},
-                                      start_new_session=True)
-            procs.insert(0, pc)
-            vpid = child_pid(pc.pid)
-            m = log.wait_for(CREATED, 600)
-            if m.group(4):
-                result['error'] = m.group(5).strip()[:300]
-                raise StopRun
-            result['connect_create_s'] = round(time.time() - t0, 2)
-            result['items_created'], result['items_requested'] = int(m.group(2)), int(m.group(3))
+            cmd, extra_env = client_cmd(a, url, ns)
+            pc = subprocess.Popen(perf + limited(cmd, a), cwd=work, stdout=open(srv_log, 'w'),
+                                  stderr=subprocess.STDOUT, env={**os.environ, 'NO_COLOR': '1', **extra_env},
+                                  start_new_session=True)
+        procs.insert(0, pc)
+        vpid = child_pid(pc.pid)
+        m = log.wait_for(CREATED, 600)
+        if m.group(4):
+            result['error'] = m.group(5).strip()[:300]
+            raise StopRun
+        result['connect_create_s'] = round(time.time() - t0, 2)
+        result['items_created'], result['items_requested'] = int(m.group(2)), int(m.group(3))
+        if result['items_created'] < result['items_requested']:
+            result['error'] = f"created {m.group(2)} of {m.group(3)} monitored items"
+            raise StopRun
 
         time.sleep(a.warmup)
         # Start and end the window right after a counter line, so its counts match the window.
@@ -505,7 +437,7 @@ def main():
             'latency_samples': len(lat),
         })
         # Every change of the ticks the simulator made in the window, counted by tick (builds with
-        # VOLTRUS_BENCH_SEQ): a tick is logged once it is 10 ticks old, after the counters stopped.
+        # BENCH_SEQ): a tick is logged once it is 10 ticks old, after the counters stopped.
         if a.client == 'voltrus' and ticks0 is not None and ticks1 is not None:
             end = time.time() + 15 * a.rate_ms / 1000 + 5
             while time.time() < end and ticks1 not in seq:
@@ -525,7 +457,7 @@ def main():
         result['cpu_pct_task_clock'] = round(counts['task_clock_ns'] / 1e9 / elapsed * 100, 2)
     except StopRun:
         result.setdefault('error', 'no counts')
-    except (Died, OSError, SystemExit, http.client.HTTPException) as e:
+    except (Died, OSError, SystemExit) as e:
         # Ended early: say how, from perfcount's record of the exit, once it has written it.
         result['error'] = (f'{e}' if isinstance(e, SystemExit) else 'measured process ended during the run')[:300]
         try:

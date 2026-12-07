@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""bench.py results (JSON lines) to the tables and charts of docs/benchmarks/opcua-ingest.md.
+"""bench.py results (JSON lines) to the tables and charts of the README.
 
     report.py results.jsonl [--env env.txt] [--charts DIR]
 
 One row per client and cell: the median of the runs that completed, with the run count; runs that ended early
 are counted and named. "instr/change" is instructions per second / changes per second made by the simulator
 among the monitored tags, the figure to compare (it hardly moves with load). Writes Markdown to stdout and, with
---charts, cpu-10k.svg and rss-10k.svg to DIR.
+--charts, cpu-10k.svg, instr-10k.svg and rss-10k.svg to DIR.
 """
 import argparse
 import json
@@ -15,17 +15,17 @@ import statistics
 from collections import defaultdict
 
 NAMES = {
-    'voltrus-musl': 'Voltrus, musl (as shipped)',
-    'voltrus-musl-64M': 'Voltrus, musl, MemoryMax=64M',
-    'voltrus-musl-before': 'Voltrus main before this branch, musl',
-    'voltrus-musl-before-64M': 'Voltrus main before this branch, musl, MemoryMax=64M',
-    'voltrus': 'Voltrus, glibc',
-    'voltrus-nohist': 'Voltrus, glibc, historian/alarm cycle off',
-    'asyncua': 'Python asyncua',
-    'node-opcua': 'node-opcua',
-    'telegraf': 'Telegraf (file output)',
-    'telegraf-discard': 'Telegraf (discard output)',
+    'voltrus': 'Voltrus ingest path (Rust, async-opcua)',
+    'async-opcua': 'async-opcua, plain callback (Rust)',
+    'gopcua': 'gopcua (Go)',
+    'telegraf': 'Telegraf opcua_listener, file output',
+    'telegraf-discard': 'Telegraf opcua_listener, discard output',
+    'open62541': 'open62541 (C)',
+    'milo': 'Eclipse Milo (Java)',
+    'asyncua': 'asyncua (Python)',
+    'node-opcua': 'node-opcua (Node.js)',
 }
+NAMES.update({f'{k}-64M': f'{v}, MemoryMax=64M' for k, v in list(NAMES.items())})
 ORDER = list(NAMES)
 CELLS = [(1000, 1000, 10), (10000, 1000, 10), (50000, 1000, 10), (10000, 100, 100)]
 METRICS = ['delivered_pct', 'sim_ticks_pct', 'instr_per_change', 'cpu_pct_task_clock', 'rss_mib', 'rss_anon_mib', 'rss_peak_mib',
@@ -111,20 +111,29 @@ HEADER = ('| Client | delivered % | sim ticks % | instr/change (median) | instr/
 def tables(groups):
     out = []
     for tags, rate, pct in CELLS:
-        present = [c for c in ORDER if (c, tags, rate, pct) in groups]
+        present = [c for c in ORDER if (c, tags, rate, pct) in groups and not c.endswith('-64M')]
         if not present:
             continue
         out.append(f'\n### {tags:,} tags, {rate:,} ms, {pct} % change per tick\n')
         out.append(HEADER)
         for c in present:
             out.append(row(NAMES[c], summary(groups[(c, tags, rate, pct)])))
-    allocs = [(c, cell, summary(groups[(c, *cell)])) for c in ('voltrus',) for cell in CELLS
-              if (c, *cell) in groups]
-    if allocs:
-        out.append('\n### Allocations per value delivered (Voltrus glibc build, counting allocator)\n')
-        out.append('| Cell | allocs/value |\n|---|---|')
-        for _, (tags, rate, pct), s in allocs:
-            out.append(f"| {tags:,} tags, {rate:,} ms, {pct} % | {num(s['allocs_per_value'], 2)} |")
+    capped = [c for c in ORDER if c.endswith('-64M') and (c, 10000, 1000, 10) in groups]
+    if capped:
+        out.append('\n### 10,000 tags, 1,000 ms, 10 % under MemoryMax=64M\n')
+        out.append(HEADER)
+        for c in capped:
+            out.append(row(NAMES[c], summary(groups[(c, 10000, 1000, 10)])))
+    counted = [c for c in ('voltrus', 'async-opcua', 'gopcua') if any((c, *cell) in groups for cell in CELLS)]
+    if counted:
+        out.append('\n### Heap allocations per value delivered (median)\n')
+        out.append('Rust clients: calls to the global allocator (counting allocator). gopcua: heap objects allocated '
+                   '(Go runtime metric `/gc/heap/allocs:objects`), not the same unit. Other clients: not measured.\n')
+        out.append('| Cell | ' + ' | '.join(NAMES[c] for c in counted) + ' |\n|---' * (len(counted) + 1) + '|')
+        for tags, rate, pct in CELLS:
+            vals = [summary(groups[(c, tags, rate, pct)])['allocs_per_value'] if (c, tags, rate, pct) in groups
+                    else None for c in counted]
+            out.append(f"| {tags:,} tags, {rate:,} ms, {pct} % | " + ' | '.join(num(v, 2) for v in vals) + ' |')
     return '\n'.join(out)
 
 
@@ -188,7 +197,7 @@ def hbar_panels(title, panels, unit, path, cap=None, legend=None):
                 fill = '#7d7c78' if legend else BAR
                 svg.append(f'<rect x="{label_w}" y="{y + 5}" width="{w:.1f}" height="{row_h - 10}" rx="4" '
                            f'fill="{fill}"><title>{esc(tip)}</title></rect>')
-                text = f'{whole:,.1f} {unit}'
+                text = f'{whole:,.0f} {unit}' if whole >= 1000 else f'{whole:,.1f} {unit}'
             svg.append(f'<text x="{label_w + w + 6:.1f}" y="{y + 17}" fill="{INK}">'
                        f'{esc(text)}{esc(" " + note if note else "")}</text>')
             y += row_h
@@ -199,10 +208,10 @@ def hbar_panels(title, panels, unit, path, cap=None, legend=None):
 
 
 def charts(groups, out_dir):
-    def rows(cell, metric, note_delivered=False, extra=False):
+    def rows(cell, metric, note_delivered=False):
         out = []
         for c in ORDER:
-            if (c, *cell) not in groups or (not extra and ('before' in c or '64M' in c)):
+            if (c, *cell) not in groups or c.endswith('-64M'):
                 continue
             s = summary(groups[(c, *cell)])
             v = s[metric] if s['n'] else None
@@ -216,16 +225,21 @@ def charts(groups, out_dir):
             out.append((NAMES[c], v, note))
         return out
 
-    hbar_panels('CPU time of the ingest process, % of one core (laptop, 1-core limit; median)',
+    hbar_panels('User-space instructions of the client per change made by the simulator (median; 1-core limit)',
+                [('10,000 tags, 1 s, 10 % change (1,000 changes/s)', rows((10000, 1000, 10), 'instr_per_change')),
+                 ('10,000 tags, 100 ms, 100 % change (100,000 changes/s)',
+                  rows((10000, 100, 100), 'instr_per_change', True))],
+                'instr', os.path.join(out_dir, 'instr-10k.svg'))
+    hbar_panels('CPU time of the client process, % of one core (1-core limit; median)',
                 [('10,000 tags, 1 s, 10 % change (1,000 changes/s)', rows((10000, 1000, 10), 'cpu_pct_task_clock')),
                  ('10,000 tags, 100 ms, 100 % change (100,000 changes/s)',
                   rows((10000, 100, 100), 'cpu_pct_task_clock', True))],
                 '%', os.path.join(out_dir, 'cpu-10k.svg'), cap=100)
-    hbar_panels('Resident memory of the ingest process, MiB (10,000 tags, 1 s, 10 %; laptop; median)',
-                [('End of the measured window: anonymous + file-backed', rows((10000, 1000, 10), 'rss_mib', extra=True)),
-                 ('Peak RSS (VmHWM, whole run, including start-up and project import), total',
-                  rows((10000, 1000, 10), 'rss_peak_mib', extra=True))],
-                'MiB', os.path.join(out_dir, 'rss-10k.svg'), cap=64, legend=('anonymous', 'file-backed (executable)'))
+    hbar_panels('Resident memory of the client process, MiB (10,000 tags, 1 s, 10 %; median)',
+                [('End of the measured window: anonymous + file-backed', rows((10000, 1000, 10), 'rss_mib')),
+                 ('Peak RSS (VmHWM, whole run, including start-up), total',
+                  rows((10000, 1000, 10), 'rss_peak_mib'))],
+                'MiB', os.path.join(out_dir, 'rss-10k.svg'), legend=('anonymous', 'file-backed'))
 
 
 def main():

@@ -1,13 +1,13 @@
-// Baseline: a plain node-opcua client (the library Node-RED's node-red-contrib-opcua is built on) for opcua-sim.
+// Client under test: a plain node-opcua client (the library Node-RED's node-red-contrib-opcua is built on) for opcua-sim.
 //
 //   NODE_OPCUA_DIR=<dir with node_modules> node nodeopcua_client.cjs --url opc.tcp://127.0.0.1:4840 --ns 2 \
 //       --tags 10000 --interval-ms 1000
 //
-// Subscribes to Bench.SendTime and Bench.T000000.. (tags - 1 data tags, as bench.py gives Voltrus) with the
-// subscription settings Voltrus uses: publishing and sampling interval = --interval-ms, queue size 10, discard
+// Subscribes to Bench.SendTime and Bench.T000000.. (tags - 1 data tags) with the
+// settings every client in this benchmark uses: publishing and sampling interval = --interval-ms, queue size 10, discard
 // oldest, lifetime count 90, keep-alive count 30, at most 5000 notifications per publish, source timestamps.
 // Items go through ClientSubscription.monitorItems (a ClientMonitoredItemGroup), one group per call of at most
-// the server's MaxMonitoredItemsPerCall (capped at 1000, like Voltrus).
+// the server's MaxMonitoredItemsPerCall (capped at 1000).
 //
 // The "changed" handler only counts values and, for SendTime, logs the latency; it stores nothing. Prints the
 // lines bench.py reads, like asyncua_client.py.

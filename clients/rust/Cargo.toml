@@ -1,0 +1,16 @@
+[package]
+name = "opcua-bench-client"
+description = "async-opcua subscription client under test (the Voltrus SCADA ingest path, and a plain callback baseline)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Count heap allocations (src/alloc_count.rs): one atomic add per allocation.
+alloc-count = []
+
+[dependencies]
+async-opcua = { workspace = true, features = ["client"] }
+tokio.workspace = true
+anyhow.workspace = true
