@@ -149,7 +149,7 @@ def telegraf_table(groups):
     pairs = [('telegraf', 'telegraf-defbuf'), ('telegraf-discard', 'telegraf-discard-defbuf')]
     cells = [(c, 'MemoryMax=512M') for c in CELLS] + [((10000, 1000, 10), 'MemoryMax=64M')]
     lines = ['\n### Telegraf: large buffer against the default buffer\n',
-             '| Cell | Output | metric_buffer_limit | delivered % | dropped by the buffer (window) | RSS MiB | peak RSS MiB '
+             '| Cell | Output | metric_buffer_limit | delivered % | CPU % of one core | RSS MiB | peak RSS MiB '
              '| outcome |', '|---|---|---|---|---|---|---|---|']
     any_row = False
     for cell, limit in cells:
@@ -161,13 +161,11 @@ def telegraf_table(groups):
                 any_row = True
                 runs = [classify(r) for r in groups[key]]
                 s = summary(groups[key])
-                ok = [r for r in runs if not r.get('error')]
-                dropped = statistics.median([r.get('telegraf_buffer_dropped') or 0 for r in ok]) if ok else None
                 outcome = 'ran' if s['n'] == s['runs'] else (
                     f"{short_error(s['errors'])} ({s['runs'] - s['n']}/{s['runs']} runs)")
                 tags, rate, pct = cell
                 lines.append(f"| {tags:,} tags, {rate:,} ms, {pct} %, {limit} | {'discard' if 'discard' in name else 'file'} "
-                             f"| {buf} | {num(s['delivered_pct'], 1)} | {num(dropped)} | {num(s['rss_mib'])} "
+                             f"| {buf} | {num(s['delivered_pct'], 1)} | {num(s['cpu_pct_task_clock'], 1)} | {num(s['rss_mib'])} "
                              f"| {num(s['rss_peak_mib'])} | {outcome} |")
     return '\n'.join(lines) if any_row else ''
 
@@ -184,11 +182,13 @@ def load_table(groups):
     flagged = [r for r in runs if r.get('under_load')]
     lines = ['\n### Load during the runs (median / max over all runs)\n',
              '| Runs | load average, start of window | load average, end of window | end, less our own processes '
-             '| other processes on the pinned CPUs, cores | other processes on the whole machine, cores |',
-             '|---|---|---|---|---|---|',
+             '| other processes on the client\'s CPUs, cores | on the simulator\'s CPUs, cores '
+             '| on the whole machine, cores |',
+             '|---|---|---|---|---|---|---|',
              f"| {len(runs)} | {stat([r['loadavg_1min'][0] for r in runs])} "
              f"| {stat([r['loadavg_1min'][1] for r in runs])} | {stat([r.get('foreign_load') for r in runs])} "
-             f"| {stat([(r.get('machine') or {}).get('foreign_pinned_cores') for r in runs])} "
+             f"| {stat([(r.get('machine') or {}).get('foreign_client_cpus') for r in runs])} "
+             f"| {stat([(r.get('machine') or {}).get('foreign_sim_cpus') for r in runs])} "
              f"| {stat([(r.get('machine') or {}).get('foreign_cores') for r in runs])} |"]
     if flagged:
         lines.append(f'\n{len(flagged)} run(s) kept after every retry was disturbed: '

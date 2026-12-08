@@ -52,7 +52,7 @@ pin=()
 [[ -n ${CLIENT_CPUS:-} ]] && pin+=(--client-cpus "$CLIENT_CPUS")
 [[ -n ${SIM_CPUS:-} ]] && pin+=(--sim-cpus "$SIM_CPUS")
 [[ -n ${AUX_CPUS:-} ]] && pin+=(--aux-cpus "$AUX_CPUS")
-[[ -n ${MAX_FOREIGN:-} ]] && pin+=(--max-foreign "$MAX_FOREIGN" --max-foreign-pinned "${MAX_FOREIGN_PINNED:-0.10}" --rejected "$out/rejected.jsonl")
+[[ -n ${MAX_FOREIGN:-} ]] && pin+=(--max-foreign "$MAX_FOREIGN" --max-foreign-pinned "${MAX_FOREIGN_PINNED:-0.10}" --quiet-wait "${QUIET_WAIT:-1800}" --rejected "$out/rejected.jsonl")
 RETRIES=${RETRIES:-5}
 
 {
