@@ -20,14 +20,18 @@ NAMES = {
     'gopcua': 'gopcua (Go)',
     'telegraf': 'Telegraf opcua_listener, file output',
     'telegraf-discard': 'Telegraf opcua_listener, discard output',
+    'telegraf-defbuf': 'Telegraf opcua_listener, file output, default buffer',
+    'telegraf-discard-defbuf': 'Telegraf opcua_listener, discard output, default buffer',
     'open62541': 'open62541 (C)',
     'milo': 'Eclipse Milo (Java)',
     'asyncua': 'asyncua (Python)',
     'node-opcua': 'node-opcua (Node.js)',
+    'voltrus-tools': 'Voltrus Tools engine, batched feed (Rust, async-opcua)',
+    'voltrus-tools-before': 'Voltrus Tools engine, before: callback per value (Rust, async-opcua)',
 }
 NAMES.update({f'{k}-64M': f'{v}, MemoryMax=64M' for k, v in list(NAMES.items())})
 ORDER = list(NAMES)
-CELLS = [(1000, 1000, 10), (10000, 1000, 10), (50000, 1000, 10), (10000, 100, 100)]
+CELLS = [(1000, 1000, 10), (10000, 1000, 10), (50000, 1000, 10), (10000, 100, 100), (200, 100, 100)]
 METRICS = ['delivered_pct', 'sim_ticks_pct', 'instr_per_change', 'cpu_pct_task_clock', 'rss_mib', 'rss_anon_mib', 'rss_peak_mib',
            'latency_p50_ms', 'latency_p99_ms', 'allocs_per_value']
 
@@ -124,7 +128,8 @@ def tables(groups):
         out.append(HEADER)
         for c in capped:
             out.append(row(NAMES[c], summary(groups[(c, 10000, 1000, 10)])))
-    counted = [c for c in ('voltrus', 'async-opcua', 'gopcua') if any((c, *cell) in groups for cell in CELLS)]
+    counted = [c for c in ('voltrus', 'async-opcua', 'voltrus-tools', 'voltrus-tools-before', 'gopcua')
+               if any((c, *cell) in groups for cell in CELLS)]
     if counted:
         out.append('\n### Heap allocations per value delivered (median)\n')
         out.append('Rust clients: calls to the global allocator (counting allocator). gopcua: heap objects allocated '
@@ -134,7 +139,62 @@ def tables(groups):
             vals = [summary(groups[(c, tags, rate, pct)])['allocs_per_value'] if (c, tags, rate, pct) in groups
                     else None for c in counted]
             out.append(f"| {tags:,} tags, {rate:,} ms, {pct} % | " + ' | '.join(num(v, 2) for v in vals) + ' |')
+    out.append(telegraf_table(groups))
+    out.append(load_table(groups))
     return '\n'.join(out)
+
+
+def telegraf_table(groups):
+    """Telegraf with a large metric buffer (5,000,000) and with its default (10,000), side by side."""
+    pairs = [('telegraf', 'telegraf-defbuf'), ('telegraf-discard', 'telegraf-discard-defbuf')]
+    cells = [(c, 'MemoryMax=512M') for c in CELLS] + [((10000, 1000, 10), 'MemoryMax=64M')]
+    lines = ['\n### Telegraf: large buffer against the default buffer\n',
+             '| Cell | Output | metric_buffer_limit | delivered % | dropped by the buffer (window) | RSS MiB | peak RSS MiB '
+             '| outcome |', '|---|---|---|---|---|---|---|---|']
+    any_row = False
+    for cell, limit in cells:
+        for big, small in pairs:
+            for name, buf in ((big, '5,000,000'), (small, 'default (10,000)')):
+                key = (name + ('-64M' if limit.endswith('64M') else ''), *cell)
+                if key not in groups:
+                    continue
+                any_row = True
+                runs = [classify(r) for r in groups[key]]
+                s = summary(groups[key])
+                ok = [r for r in runs if not r.get('error')]
+                dropped = statistics.median([r.get('telegraf_buffer_dropped') or 0 for r in ok]) if ok else None
+                outcome = 'ran' if s['n'] == s['runs'] else (
+                    f"{short_error(s['errors'])} ({s['runs'] - s['n']}/{s['runs']} runs)")
+                tags, rate, pct = cell
+                lines.append(f"| {tags:,} tags, {rate:,} ms, {pct} %, {limit} | {'discard' if 'discard' in name else 'file'} "
+                             f"| {buf} | {num(s['delivered_pct'], 1)} | {num(dropped)} | {num(s['rss_mib'])} "
+                             f"| {num(s['rss_peak_mib'])} | {outcome} |")
+    return '\n'.join(lines) if any_row else ''
+
+
+def load_table(groups):
+    """How quiet the machine was: per client and cell, the load average at the start and the end of the window,
+    the load average less our own processes' CPU use, and other processes' CPU use on the pinned CPUs."""
+    runs = [r for rs in groups.values() for r in rs if r.get('loadavg_1min')]
+    if not runs:
+        return ''
+    def stat(xs):
+        xs = [x for x in xs if x is not None]
+        return f'{statistics.median(xs):.2f} / {max(xs):.2f}' if xs else '–'
+    flagged = [r for r in runs if r.get('under_load')]
+    lines = ['\n### Load during the runs (median / max over all runs)\n',
+             '| Runs | load average, start of window | load average, end of window | end, less our own processes '
+             '| other processes on the pinned CPUs, cores | other processes on the whole machine, cores |',
+             '|---|---|---|---|---|---|',
+             f"| {len(runs)} | {stat([r['loadavg_1min'][0] for r in runs])} "
+             f"| {stat([r['loadavg_1min'][1] for r in runs])} | {stat([r.get('foreign_load') for r in runs])} "
+             f"| {stat([(r.get('machine') or {}).get('foreign_pinned_cores') for r in runs])} "
+             f"| {stat([(r.get('machine') or {}).get('foreign_cores') for r in runs])} |"]
+    if flagged:
+        lines.append(f'\n{len(flagged)} run(s) kept after every retry was disturbed: '
+                     + '; '.join(f"{r['label']} {r['tags']}/{r['rate_ms']}/{r['change_pct']:g} ({r['under_load']})"
+                                 for r in flagged))
+    return '\n'.join(lines)
 
 
 # ── Charts: horizontal bars, one series, value labelled on every bar ──

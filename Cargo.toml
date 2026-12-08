@@ -1,5 +1,6 @@
 [workspace]
 members = ["sim", "clients/rust"]
+exclude = ["clients/tools"]
 resolver = "3"
 
 [workspace.package]

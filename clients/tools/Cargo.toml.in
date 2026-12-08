@@ -1,0 +1,19 @@
+# The OPC UA client session of Voltrus Tools (vt-engine, from voltrus-explorers), driven the way the app drives
+# it. Not part of the root workspace: clients/setup-tools.sh writes Cargo.toml from this file with the path of a
+# voltrus-explorers checkout, once per checkout under test. vt-engine is GPL-3.0-or-later, so is this client.
+[package]
+name = "vt-bench-client"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[features]
+alloc-count = []
+
+[dependencies]
+vt-engine = { path = "@EXPLORERS@/apps/voltrus-tools/crates/vt-engine" }
+vt-protocol = { path = "@EXPLORERS@/apps/voltrus-tools/crates/vt-protocol" }
+async-channel = "2"
