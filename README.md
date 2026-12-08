@@ -107,8 +107,8 @@ complexes of 3 cores with 4 MB L3 each), 31 GB RAM, Arch Linux, kernel
   has the 1-minute load average at both ends of the window.
 - **Why not "load average below 1".** On this machine the 1-minute load
   average stays at 1–5 even with the CPU 90 % idle: Linux counts every
-  runnable and uninterruptible task, and the desktop, three WinCC OA
-  projects, browsers and other agents keep several hundred threads waking.
+  runnable and uninterruptible task, and the desktop, background
+  services, browsers and other jobs keep several hundred threads waking.
   A gate on it never opened. The gate above measures CPU time instead. The
   idle floor is about 1 core of other work across the machine, 0.1–0.2 core
   on each pinned pair.
