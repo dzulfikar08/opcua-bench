@@ -7,6 +7,27 @@ and after it moved to the Voltrus ingest path), all
 against the same server, with the same subscription settings, under the same
 1-core and memory limits.
 
+In short, at 10,000 tags with 1,000 value changes a second (median user-space
+instructions per change, and resident memory):
+
+| Client | Instructions per change | Memory, MiB |
+|---|---|---|
+| open62541 (C) | 890 | 5 |
+| async-opcua, plain callback (Rust) | 2,301 | 17 |
+| gopcua (Go) | 10,359 | 19 |
+| Eclipse Milo (Java) | 16,848 | 138 |
+| node-opcua (Node.js) | 19,157 | 128 |
+| asyncua (Python) | 142,805 | 69 |
+
+At that rate every client kept up and used under 5 % of one core, so the
+difference matters most at high rates or on small devices. The order also
+changes with the load: at 100,000 changes a second Milo needs only 1,569. See
+[Results](#results) and [Caveats](#caveats).
+
+I also write Voltrus SCADA and Voltrus Tools, two of the programs measured
+here. The raw results and everything needed to repeat the runs are in this
+repository; corrections to any client are welcome.
+
 | Client | Language | Version | Style |
 |---|---|---|---|
 | `voltrus` | Rust | async-opcua 0.18.0 | The ingest path of [Voltrus SCADA](https://github.com/VoltrusID/voltrus-scada), extracted into a standalone client (`clients/rust`, `--mode ingest`): each publish response filed into a per-tag feed, then merged into a latest-value table |
@@ -371,7 +392,7 @@ core.
 
 `voltrus-tools-before` is the Voltrus Tools OPC UA session at voltrus-explorers
 `d72bef5`; `voltrus-tools` is the same session after it moved to the batched
-feed (local branch `perf/opcua-batched-ingest`, see env.txt for the commit).
+feed (commit `228449e`).
 Both include everything the engine does for the app: the latest-value
 table, a frame with every point's value every 100 ms, and the text of each
 changed point.
