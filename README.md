@@ -392,7 +392,9 @@ core.
 
 `voltrus-tools-before` is the Voltrus Tools OPC UA session at voltrus-explorers
 `d72bef5`; `voltrus-tools` is the same session after it moved to the batched
-feed (commit `228449e`).
+feed. It was measured at the unpublished commit `228449e`; the work was then
+merged as [`7e38fc2`](https://github.com/VoltrusID/voltrus-explorers/commit/7e38fc2)
+(#142), which is the one to check out to repeat it.
 Both include everything the engine does for the app: the latest-value
 table, a frame with every point's value every 100 ms, and the text of each
 changed point.
